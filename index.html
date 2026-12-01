@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Slot Time Table</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #f3f4f6;
+      color: #111827;
+      padding: 24px 16px;
+    }
+
+    .wrapper { max-width: 900px; margin: 0 auto; }
+    h1 { text-align: center; margin-bottom: 4px; }
+    .sub { text-align: center; color: #6b7280; margin-bottom: 20px; }
+
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center;
+      background: #fff; padding: 14px; border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 20px;
+    }
+    .controls label { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+    input[type="date"], input[type="text"], select {
+      padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;
+    }
+    button {
+      padding: 8px 14px; border: none; border-radius: 6px; cursor: pointer;
+      background: #4f46e5; color: #fff; font-size: 14px;
+    }
+    button:hover { background: #4338ca; }
+    button.secondary { background: #e5e7eb; color: #111827; }
+    button.secondary:hover { background: #d1d5db; }
+
+    .legend { display: flex; justify-content: center; gap: 20px; margin-bottom: 16px; font-size: 14px; }
+    .legend span::before {
+      content: ''; display: inline-block; width: 14px; height: 14px;
+      border-radius: 3px; margin-right: 6px; vertical-align: middle;
+    }
+    .legend .free::before { background: #dcfce7; border: 1px solid #16a34a; }
+    .legend .booked::before { background: #fee2e2; border: 1px solid #dc2626; }
+    .legend .past::before { background: #e5e7eb; border: 1px solid #9ca3af; }
+
+    .slots {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .slot {
+      padding: 14px; border-radius: 10px; text-align: center; border: 1px solid;
+      cursor: pointer; transition: transform 0.1s;
+    }
+    .slot:hover { transform: translateY(-3px); }
+    .slot .time { font-weight: 600; font-size: 16px; }
+    .slot .status { font-size: 13px; margin-top: 4px; }
+    .slot.free   { background: #dcfce7; border-color: #16a34a; color: #166534; }
+    .slot.booked { background: #fee2e2; border-color: #dc2626; color: #991b1b; }
+    .slot.past   { background: #e5e7eb; border-color: #9ca3af; color: #6b7280; cursor: not-allowed; }
+    .slot.past:hover { transform: none; }
+
+    /* Booking modal */
+    .overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    .overlay.show { display: flex; }
+    .modal { background: #fff; padding: 24px; border-radius: 14px; width: 100%; max-width: 360px; }
+    .modal h3 { margin-bottom: 4px; }
+    .modal p { color: #6b7280; font-size: 14px; margin-bottom: 14px; }
+    .modal input { width: 100%; margin-bottom: 8px; }
+    .modal .error { color: #dc2626; font-size: 13px; min-height: 18px; }
+    .modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+
+    /* Summary table */
+    .summary { margin-top: 30px; background: #fff; padding: 16px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .summary h2 { font-size: 18px; margin-bottom: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: left; }
+    th { background: #f9fafb; }
+    .table-wrap { overflow-x: auto; }
+  </style>
+</head>
+<body>
+
+<div class="wrapper">
+  <h1>📅 Slot Time Table</h1>
+  <p class="sub">Select a date and click a free slot to book it</p>
+
+  <div class="controls">
+    <label>Date <input type="date" id="datePicker"></label>
+    <label>Slot length
+      <select id="duration">
+        <option value="30">30 min</option>
+        <option value="60" selected>1 hour</option>
+        <option value="90">1.5 hours</option>
+      </select>
+    </label>
+    <button class="secondary" id="prevDay">◀ Prev</button>
+    <button class="secondary" id="todayBtn">Today</button>
+    <button class="secondary" id="nextDay">Next ▶</button>
+  </div>
+
+  <div class="legend">
+    <span class="free">Available</span>
+    <span class="booked">Booked</span>
+    <span class="past">Past</span>
+  </div>
+
+  <div class="slots" id="slots"></div>
+
+  <div class="summary">
+    <h2>Bookings for this day</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time</th><th>Name</th><th>Phone</th><th></th></tr></thead>
+        <tbody id="summaryBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Booking modal -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h3>Book Slot</h3>
+    <p id="modalInfo"></p>
+    <input type="text" id="bName" placeholder="Your name">
+    <input type="text" id="bPhone" placeholder="Phone (10 digits)">
+    <div class="error" id="modalError"></div>
+    <div class="actions">
+      <button class="secondary" id="cancelModal">Cancel</button>
+      <button id="confirmBook">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ---------- SETTINGS (edit these) ----------
+  const START_HOUR = 9;    // first slot starts at 9:00
+  const END_HOUR = 18;     // last slot must end by 18:00 (6 PM)
+
+  // ---------- ELEMENTS ----------
+  const datePicker = document.getElementById('datePicker');
+  const durationSel = document.getElementById('duration');
+  const slotsEl = document.getElementById('slots');
+  const summaryBody = document.getElementById('summaryBody');
+  const overlay = document.getElementById('overlay');
+
+  let bookings = {};          // { "2026-12-01|09:00": { name, phone } }
+  let pendingSlot = null;
+
+  // ---------- STORAGE (safe: works even if localStorage is blocked) ----------
+  function loadBookings() {
+    try { bookings = JSON.parse(localStorage.getItem('slotBookings')) || {}; }
+    catch (e) { bookings = {}; }
+  }
+  function saveBookings() {
+    try { localStorage.setItem('slotBookings', JSON.stringify(bookings)); } catch (e) {}
+  }
+
+  // ---------- HELPERS ----------
+  const pad = n => String(n).padStart(2, '0');
+  function toDateStr(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+  function minsToLabel(m) {
+    const h = Math.floor(m / 60), mm = m % 60;
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12}:${pad(mm)} ${ampm}`;
+  }
+  function minsToKey(m) { return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; }
+
+  function buildSlots() {
+    const step = Number(durationSel.value);
+    const list = [];
+    for (let m = START_HOUR * 60; m + step <= END_HOUR * 60; m += step) {
+      list.push({ start: m, end: m + step });
+    }
+    return list;
+  }
+
+  // ---------- RENDER ----------
+  function render() {
+    const date = datePicker.value;
+    const now = new Date();
+    const isToday = date === toDateStr(now);
+    const isPastDay = date < toDateStr(now);
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+
+    slotsEl.innerHTML = '';
+    summaryBody.innerHTML = '';
+    let count = 0;
+
+    buildSlots().forEach(s => {
+      const key = `${date}|${minsToKey(s.start)}`;
+      const booking = bookings[key];
+      const past = isPastDay || (isToday && s.start <= nowMins);
+
+      const div = document.createElement('div');
+      div.className = 'slot ' + (booking ? 'booked' : past ? 'past' : 'free');
+      div.innerHTML = `
+        <div class="time">${minsToLabel(s.start)} – ${minsToLabel(s.end)}</div>
+        <div class="status">${booking ? 'Booked' : past ? 'Unavailable' : 'Available'}</div>`;
+
+      if (!booking && !past) div.onclick = () => openModal(key, s);
+      slotsEl.appendChild(div);
+
+      if (booking) {
+        count++;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${minsToLabel(s.start)} – ${minsToLabel(s.end)}</td>
+          <td></td><td></td>
+          <td><button class="secondary">Cancel</button></td>`;
+        tr.children[1].textContent = booking.name;     // textContent prevents HTML injection
+        tr.children[2].textContent = booking.phone;
+        tr.querySelector('button').onclick = () => {
+          if (confirm('Cancel this booking?')) { delete bookings[key]; saveBookings(); render(); }
+        };
+        summaryBody.appendChild(tr);
+      }
+    });
+
+    if (count === 0) {
+      summaryBody.innerHTML = '<tr><td colspan="4">No bookings yet.</td></tr>';
+    }
+  }
+
+  // ---------- MODAL ----------
+  function openModal(key, slot) {
+    pendingSlot = key;
+    document.getElementById('modalInfo').textContent =
+      `${datePicker.value} • ${minsToLabel(slot.start)} – ${minsToLabel(slot.end)}`;
+    document.getElementById('bName').value = '';
+    document.getElementById('bPhone').value = '';
+    document.getElementById('modalError').textContent = '';
+    overlay.classList.add('show');
+    document.getElementById('bName').focus();
+  }
+  function closeModal() { overlay.classList.remove('show'); pendingSlot = null; }
+
+  document.getElementById('cancelModal').onclick = closeModal;
+  overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
+
+  document.getElementById('confirmBook').onclick = () => {
+    const name = document.getElementById('bName').value.trim();
+    const phone = document.getElementById('bPhone').value.trim();
+    const err = document.getElementById('modalError');
+
+    if (!name) { err.textContent = 'Please enter your name.'; return; }
+    if (!/^\d{10}$/.test(phone)) { err.textContent = 'Enter a valid 10-digit phone number.'; return; }
+    if (bookings[pendingSlot]) { err.textContent = 'Sorry, this slot was just taken.'; return; }
+
+    bookings[pendingSlot] = { name, phone };
+    saveBookings();
+    closeModal();
+    render();
+  };
+
+  // ---------- DATE CONTROLS ----------
+  function shiftDay(n) {
+    const d = new Date(datePicker.value + 'T00:00:00');
+    d.setDate(d.getDate() + n);
+    datePicker.value = toDateStr(d);
+    render();
+  }
+  document.getElementById('prevDay').onclick = () => shiftDay(-1);
+  document.getElementById('nextDay').onclick = () => shiftDay(1);
+  document.getElementById('todayBtn').onclick = () => { datePicker.value = toDateStr(new Date()); render(); };
+  datePicker.onchange = render;
+  durationSel.onchange = render;
+
+  // ---------- INIT ----------
+  loadBookings();
+  datePicker.value = toDateStr(new Date());
+  render();
+</script>
+
+</body>
+</html>
